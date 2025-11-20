@@ -7,25 +7,24 @@ import io # Добавлен для работы с буфером Excel
 def find_best_price(S):
     """
     Находит целую цену C (от 5 до 5500), при которой разница
-    между S и C * ROUND(S/C, 3) меньше 1.
+    между C * ROUND(S/C, 3) и S находится в интервале (0; 1).
     """
-    min_diff = 1 # Условие: разница должна быть < 1
+    min_diff = 1 
     best_C = None
     
-    # Перебираем все возможные целые цены от 5000 до 5500
+    # Перебираем все возможные целые цены от 5 до 5500
     for C in range(5000, 5501):
         # 1. Вычисляем вес W и округляем до 3 знаков
-        # np.round() используется для точного округления
         W_rounded = np.round(S / C, 3) 
         
         # 2. Вычисляем проверочную сумму
         S_check = C * W_rounded
         
-        # 3. Вычисляем разницу (S_check - S для "минусового формата" или просто разницы)
+        # 3. Вычисляем разницу (S_check - S)
         difference = S_check - S
         
-        # 4. Проверяем условие: абсолютная разница должна быть меньше 1
-        if abs(difference) < min_diff:
+        # 4. НОВОЕ УСЛОВИЕ: Разница должна быть > 0 (S_check > S) И < 1 
+        if 0 < difference < min_diff:
             # Найдена первая подходящая цена, возвращаем ее и останавливаем перебор
             best_C = C
             best_W = W_rounded
@@ -38,7 +37,7 @@ def find_best_price(S):
 # --- 2. Интерфейс Streamlit ---
 st.set_page_config(page_title="Подбор Цены для Бухгалтерии", layout="wide")
 st.title("🛒 Автоматический Подбор Цены и Веса")
-st.markdown("Загрузите файл с данными, и приложение подберет **целую цену** (от 5000 до 5500) для каждой суммы так, чтобы итоговая разница была **меньше 1**. Результат будет выгружен в Excel-файле.")
+st.markdown("Загрузите файл с данными, и приложение подберет **целую цену** (от 5000 до 5500) для каждой суммы так, чтобы итоговая сумма была **больше исходной на не более 1**. Результат будет выгружен в Excel-файле.")
 
 uploaded_file = st.file_uploader("Загрузить файл Excel (.xlsx) или CSV (с колонкой 'Сумма')", type=["csv", "xlsx"])
 
@@ -46,21 +45,27 @@ if uploaded_file is not None:
     # Загрузка данных
     try:
         if uploaded_file.name.endswith('.csv'):
-            # Предполагаем, что разделитель — запятая, но может потребоваться 'sep=';'
+            # Предполагаем, что разделитель — запятая
             df = pd.read_csv(uploaded_file, sep=',') 
         else: # .xlsx
             df = pd.read_excel(uploaded_file)
             
-        # Очистка имен колонок от пробелов и поиск 'Сумма'
-        df.columns = df.columns.str.strip()
+        # УСИЛЕННАЯ ОЧИСТКА ЗАГОЛОВКОВ: замена неразрывных пробелов и удаление концевых пробелов
+        df.columns = df.columns.str.replace(u'\xa0', u' ').str.strip() 
         
         if 'Сумма' not in df.columns:
-            st.error("⚠️ Ошибка: В файле не найдена колонка с названием **'Сумма'**. Проверьте название.")
+            st.error("⚠️ Ошибка: В файле не найдена колонка с названием **'Сумма'**. Проверьте, что заголовок точно совпадает и нет лишних символов.")
             st.stop()
         
         # Преобразование данных и очистка
         df['Сумма'] = pd.to_numeric(df['Сумма'], errors='coerce')
         df.dropna(subset=['Сумма'], inplace=True)
+        
+        # Добавляем принудительное преобразование для предотвращения ошибки ArrowTypeError (если нужно)
+        # text_cols_to_convert = ['Фамилия', 'Имя', 'Отчество', 'карта', '№'] 
+        # for col in text_cols_to_convert:
+        #     if col in df.columns:
+        #         df[col] = df[col].astype(str)
         
         st.subheader("Исходные данные")
         st.dataframe(df.head())
@@ -89,15 +94,11 @@ if uploaded_file is not None:
         st.dataframe(df_output)
 
         # --- 3. Возможность скачивания в XLSX ---
-        # Кэширование данных для повышения производительности
         @st.cache_data
         def convert_df_to_excel(df):
-            # Используем буфер для создания файла в памяти
             output = io.BytesIO()
-            # Записываем DataFrame в буфер как Excel-файл
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
                 df.to_excel(writer, index=False, sheet_name='Результат')
-            # Возвращаем байт-содержимое
             return output.getvalue() 
 
         excel_data = convert_df_to_excel(df_output)
